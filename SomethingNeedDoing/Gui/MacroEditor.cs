@@ -23,16 +23,8 @@ public partial class MacroEditor
     private readonly WindowSystem _ws;
     private readonly CodeEditor _editor;
     private readonly MacroSettingsSection _settingsSection;
-    private UpdateState _updateState = UpdateState.Unknown;
-    private string? _updateStateMacroId;
+    private volatile string? _refreshContentMacroId;
     private bool _showSettings;
-
-    private enum UpdateState
-    {
-        Unknown,
-        None,
-        Available
-    }
 
     public void Draw(IMacro? macro)
     {
@@ -46,6 +38,12 @@ public partial class MacroEditor
         }
 
         _editor.SetMacro(macro);
+        if (_refreshContentMacroId is { } refreshId)
+        {
+            _refreshContentMacroId = null;
+            if (refreshId == macro.Id)
+                _editor.RefreshContent();
+        }
         _editor.ReadOnly = _scheduler.GetMacroState(macro.Id) is MacroState.Running;
         _settingsSection.OnContentUpdated = _editor.RefreshContent;
 
@@ -139,43 +137,32 @@ public partial class MacroEditor
 
         if (macro is ConfigMacro { IsGitMacro: true } configMacro)
         {
-            // the indicator belongs to one macro: when another one is selected, show its last check result
-            if (_updateStateMacroId != configMacro.Id)
-            {
-                _updateStateMacroId = configMacro.Id;
-                _updateState = configMacro.GitInfo.HasUpdate ? UpdateState.Available
-                    : configMacro.GitInfo.LastUpdateCheck != default ? UpdateState.None
-                    : UpdateState.Unknown;
-            }
+            var gitInfo = configMacro.GitInfo;
+            var (updateIndicator, updateColor, tooltip) =
+                gitInfo.HasUpdate ? ("1", ImGuiColors.DPSRed, "Update available (click to update)")
+                : gitInfo.LastUpdateCheck != default ? ("0", ImGuiColors.DalamudGrey, "No updates available")
+                : ("?", ImGuiColors.DalamudGrey, "Check for updates");
 
             ImGui.SameLine();
-            var (updateIndicator, updateColor, tooltip) = _updateState switch
-            {
-                UpdateState.None => ("0", ImGuiColors.DalamudGrey, "No updates available"),
-                UpdateState.Available => ("1", ImGuiColors.DPSRed, "Update available (click to update)"),
-                _ => ("?", ImGuiColors.DalamudGrey, "Check for updates")
-            };
-
             if (ImGuiUtils.IconButtonWithNotification(FontAwesomeIcon.Bell, updateIndicator, updateColor, tooltip))
             {
-                var update = _updateState == UpdateState.Available;
+                var update = gitInfo.HasUpdate;
                 Task.Run(async () =>
                 {
-                    UpdateState state;
                     try
                     {
                         if (update)
+                        {
                             await _gitManager.UpdateMacro(configMacro);
+                            _refreshContentMacroId = configMacro.Id;
+                        }
                         else
                             await _gitManager.CheckForUpdates(configMacro);
-                        state = configMacro.GitInfo.HasUpdate ? UpdateState.Available : UpdateState.None;
                     }
-                    catch
+                    catch (Exception ex)
                     {
-                        state = UpdateState.Unknown;
+                        FrameworkLogger.Error(ex, $"Failed to {(update ? "update" : "check for updates for")} {configMacro.Name}");
                     }
-                    if (_updateStateMacroId == configMacro.Id) // still the selected macro
-                        _updateState = state;
                 });
             }
         }
