@@ -23,15 +23,8 @@ public partial class MacroEditor
     private readonly WindowSystem _ws;
     private readonly CodeEditor _editor;
     private readonly MacroSettingsSection _settingsSection;
-    private UpdateState _updateState = UpdateState.Unknown;
+    private volatile string? _refreshContentMacroId;
     private bool _showSettings;
-
-    private enum UpdateState
-    {
-        Unknown,
-        None,
-        Available
-    }
 
     public void Draw(IMacro? macro)
     {
@@ -45,6 +38,12 @@ public partial class MacroEditor
         }
 
         _editor.SetMacro(macro);
+        if (_refreshContentMacroId is { } refreshId)
+        {
+            _refreshContentMacroId = null;
+            if (refreshId == macro.Id)
+                _editor.RefreshContent();
+        }
         _editor.ReadOnly = _scheduler.GetMacroState(macro.Id) is MacroState.Running;
         _settingsSection.OnContentUpdated = _editor.RefreshContent;
 
@@ -138,31 +137,33 @@ public partial class MacroEditor
 
         if (macro is ConfigMacro { IsGitMacro: true } configMacro)
         {
-            ImGui.SameLine();
-            var (updateIndicator, updateColor, tooltip) = _updateState switch
-            {
-                UpdateState.None => ("0", ImGuiColors.DalamudGrey, "No updates available"),
-                UpdateState.Available => ("1", ImGuiColors.DPSRed, "Update available (click to update)"),
-                _ => ("?", ImGuiColors.DalamudGrey, "Check for updates")
-            };
+            var gitInfo = configMacro.GitInfo;
+            var (updateIndicator, updateColor, tooltip) =
+                gitInfo.HasUpdate ? ("1", ImGuiColors.DPSRed, "Update available (click to update)")
+                : gitInfo.LastUpdateCheck != default ? ("0", ImGuiColors.DalamudGrey, "No updates available")
+                : ("?", ImGuiColors.DalamudGrey, "Check for updates");
 
+            ImGui.SameLine();
             if (ImGuiUtils.IconButtonWithNotification(FontAwesomeIcon.Bell, updateIndicator, updateColor, tooltip))
             {
-                if (_updateState == UpdateState.Available)
-                    Task.Run(async () => await _gitManager.UpdateMacro(configMacro));
-                else
-                    Task.Run(async () =>
+                var update = gitInfo.HasUpdate;
+                Task.Run(async () =>
+                {
+                    try
                     {
-                        try
+                        if (update)
                         {
+                            await _gitManager.UpdateMacro(configMacro);
+                            _refreshContentMacroId = configMacro.Id;
+                        }
+                        else
                             await _gitManager.CheckForUpdates(configMacro);
-                            _updateState = configMacro.GitInfo.HasUpdate ? UpdateState.Available : UpdateState.None;
-                        }
-                        catch
-                        {
-                            _updateState = UpdateState.Unknown;
-                        }
-                    });
+                    }
+                    catch (Exception ex)
+                    {
+                        FrameworkLogger.Error(ex, $"Failed to {(update ? "update" : "check for updates for")} {configMacro.Name}");
+                    }
+                });
             }
         }
     }
