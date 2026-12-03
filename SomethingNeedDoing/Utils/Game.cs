@@ -21,17 +21,14 @@ public static unsafe class Game
             : inventoryManager->GetInventoryItemCount(itemId, isHQ);
     }
 
+    private static uint ItemActionId(uint itemId, bool isHq) => isHq ? itemId + 1_000_000 : itemId;
+
+    public static bool CanUseItem(uint itemId, bool isHq)
+        => ActionManager.Instance()->AnimationLock <= 0 && CanUseAction(ActionType.Item, ItemActionId(itemId, isHq));
+
     public static void UseItem(uint itemId, bool isHq)
     {
-        var agent = AgentInventoryContext.Instance();
-        if (agent == null)
-            throw new MacroException("AgentInventoryContext not found");
-
-        if (isHq)
-            itemId += 1_000_000;
-
-        var result = agent->UseItem(itemId);
-        if (result != 0)
+        if (!ActionManager.Instance()->UseAction(ActionType.Item, ItemActionId(itemId, isHq), extraParam: 65535))
             throw new MacroException("Failed to use item");
     }
 

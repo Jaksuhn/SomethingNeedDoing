@@ -31,7 +31,23 @@ public class ItemCommand(string text, string itemName) : MacroCommandBase(text)
             return;
         }
 
-        await context.RunOnFramework(() => Game.UseItem(itemId, ItemQualityModifier?.IsHighQuality ?? false));
+        var isHq = ItemQualityModifier?.IsHighQuality ?? false;
+
+        try
+        {
+            await context.WaitForCondition(() =>
+            {
+                var ready = false;
+                context.RunOnFramework(() => ready = Game.CanUseItem(itemId, isHq)).Wait();
+                return ready;
+            }, MaxWaitModifier?.MaxWaitMilliseconds > 0 ? MaxWaitModifier.MaxWaitMilliseconds : 5000, 100);
+        }
+        catch (MacroTimeoutException)
+        {
+            throw new MacroException($"Timed out waiting to be able to use {itemName}");
+        }
+
+        await context.RunOnFramework(() => Game.UseItem(itemId, isHq));
         await PerformWait(token);
     }
 
