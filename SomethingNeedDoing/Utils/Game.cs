@@ -26,11 +26,7 @@ public static unsafe class Game
     public static bool CanUseItem(uint itemId, bool isHq)
         => ActionManager.Instance()->AnimationLock <= 0 && CanUseAction(ActionType.Item, ItemActionId(itemId, isHq));
 
-    public static void UseItem(uint itemId, bool isHq)
-    {
-        if (!ActionManager.Instance()->UseAction(ActionType.Item, ItemActionId(itemId, isHq), extraParam: 65535))
-            throw new MacroException("Failed to use item");
-    }
+    public static void UseItem(uint itemId, bool isHq) => ActionManager.Instance()->UseAction(ActionType.Item, ItemActionId(itemId, isHq), extraParam: 65535);
 
     public static bool NeedsRepair(int durabilityThreshold = 0)
     {
